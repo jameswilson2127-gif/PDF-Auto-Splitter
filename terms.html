@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of Use</title><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0d6b63">
+<style>
+:root{--bg:#f4f2ed;--card:#fffdf9;--ink:#1b2430;--muted:#6b7380;--line:#e2ddd3;--accent:#0d6b63}
+@media (prefers-color-scheme:dark){:root{--bg:#12161b;--card:#1a2027;--ink:#e8eaed;--muted:#98a1ad;--line:#2b333d;--accent:#3fb8a9}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+a{color:var(--accent)} h1{font-size:24px;margin:8px 0 4px} h2{font-size:17px;margin:26px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 18px 14px}
+.muted{color:var(--muted);font-size:14px} nav{font-size:14px;margin-bottom:10px}
+</style><script src="config.js"></script></head>
+<body><main><nav><a href="./">← Back to <span data-cfg="BRAND">the app</span></a></nav>
+<h1>Terms of Use</h1><p class="muted">Last updated: <span id="upd">13 November 2026</span></p><div class="card">
+
+<p>By using <span data-cfg="BRAND">Auto PDF Splitter</span> (“the app”), run by <span data-cfg="OWNER_NAME">the owner</span>, <span data-cfg="CITY">India</span>, you agree to these terms.</p>
+<h2>What the app does</h2>
+<p>The app splits PDF files into chapters, compresses them and puts them in a ZIP file. All processing happens on your own device.</p>
+<h2>Your files and copyright</h2>
+<p>Only process files you have the right to use. Splitting a book you own for your own study is your responsibility; sharing or selling copyrighted books or chapters is not allowed and is not something the app is for.</p>
+<h2>Plans</h2>
+<ul>
+<li><b>Free:</b> up to <span data-free="books">2</span> different books per account, each up to <span data-free="maxMB">50</span> MB.</li>
+<li><b>Single book (<span data-price="single">₹49</span>):</b> one book credit that unlocks one more book of any size. It does not expire. Once a book is unlocked, splitting that same file again is free. A credit is used when you start splitting a book that the free plan doesn’t cover.</li>
+<li><b>Pro — 1 year (<span data-price="yearly">₹149</span>):</b> any size and unlimited books for 365 days from purchase. It does not renew automatically; buying again adds another 365 days.</li>
+<li><b>Pro — Lifetime (<span data-price="lifetime">₹499</span>):</b> any size and unlimited books for as long as the app is offered.</li>
+</ul>
+<p>Prices shown are the current prices; an original price may be shown crossed out during an offer. You always pay the price shown at checkout. Prices include any applicable taxes. A plan is for one person; please don’t share your account.</p>
+<h2>No guarantee</h2>
+<p>We work hard to make the app reliable, but it is provided “as is”. Chapter detection can be wrong — please check the chapter list before splitting — and very large books may be limited by your device’s memory. Keep your original PDFs. We are not liable for lost files or indirect losses; our total liability is limited to the amount you paid in the last 12 months.</p>
+<h2>Changes</h2>
+<p>We may update the app, its features and these terms. Changes to prices do not affect plans you have already bought.</p>
+<h2>Contact</h2>
+<p><a data-cfg="CONTACT_EMAIL" href="#">our email</a>. These terms are governed by the laws of India.</p>
+</div><p class="muted"><a href="terms.html">Terms</a> · <a href="refund.html">Refunds</a> · <a href="privacy.html">Privacy</a> · <a href="contact.html">Contact</a></p></main>
+<script>
+(function(){var c=window.APP_CONFIG||{};document.querySelectorAll('[data-cfg]').forEach(function(e){var k=e.getAttribute('data-cfg');if(c[k]){e.textContent=c[k];if(e.tagName==='A'&&k==='CONTACT_EMAIL')e.href='mailto:'+c[k];}});
+document.querySelectorAll('[data-price]').forEach(function(e){var p=(c.PRICES||{})[e.getAttribute('data-price')];if(p)e.textContent='₹'+p;});
+document.querySelectorAll('[data-free]').forEach(function(e){var f=c.FREE||{};var v=f[e.getAttribute('data-free')];if(v)e.textContent=v;});
+function live(p){if(!p)return;document.querySelectorAll('[data-price]').forEach(function(e){var v=p[e.getAttribute('data-price')];if(v)e.textContent='₹'+v;});
+var map={books:'free_books',maxMB:'free_max_mb'};document.querySelectorAll('[data-free]').forEach(function(e){var v=p[map[e.getAttribute('data-free')]];if(v!=null)e.textContent=v;});}
+try{live(JSON.parse(localStorage.getItem('pcs.prices')));}catch(e){}
+if(c.SUPABASE_URL&&c.SUPABASE_ANON_KEY)fetch(c.SUPABASE_URL.replace(/\/+$/,'')+'/rest/v1/rpc/public_prices',{method:'POST',headers:{apikey:c.SUPABASE_ANON_KEY,Authorization:'Bearer '+c.SUPABASE_ANON_KEY,'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.ok?r.json():null;}).then(live).catch(function(){});
+})();
+</script></body></html>

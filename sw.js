@@ -1,6 +1,7 @@
-/* PDF Chapter Splitter — offline cache + share target */
-const CACHE = 'pdf-splitter-v6';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+/* Auto PDF Splitter — offline cache + share target */
+const CACHE = 'pdf-splitter-pro-v8';
+const FILES = ['./', './index.html', './config.js', './accounts.js', './auth.html', './manifest.webmanifest', './icon-192.png', './icon-512.png',
+  './privacy.html', './terms.html', './refund.html', './contact.html'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -28,7 +29,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // App shell: network first (so updates arrive), cache when offline
   e.respondWith(
-    // always ask the server (revalidate) so a new upload shows up at once, not after the host's cache expires
+    // always ask the server (revalidate) so a new upload shows up at once
     fetch(e.request, { cache: 'no-cache' }).then((r) => {
       if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return r;

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy</title><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0d6b63">
+<style>
+:root{--bg:#f4f2ed;--card:#fffdf9;--ink:#1b2430;--muted:#6b7380;--line:#e2ddd3;--accent:#0d6b63}
+@media (prefers-color-scheme:dark){:root{--bg:#12161b;--card:#1a2027;--ink:#e8eaed;--muted:#98a1ad;--line:#2b333d;--accent:#3fb8a9}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+a{color:var(--accent)} h1{font-size:24px;margin:8px 0 4px} h2{font-size:17px;margin:26px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 18px 14px}
+.muted{color:var(--muted);font-size:14px} nav{font-size:14px;margin-bottom:10px}
+</style><script src="config.js"></script></head>
+<body><main><nav><a href="./">← Back to <span data-cfg="BRAND">the app</span></a></nav>
+<h1>Privacy Policy</h1><p class="muted">Last updated: <span id="upd">11 November 2026</span></p><div class="card">
+
+<p><span data-cfg="BRAND">Auto PDF Splitter</span> is run by <span data-cfg="OWNER_NAME">the owner</span>. This page explains what we collect and why.</p>
+<h2>Your PDFs stay on your device</h2>
+<p>Splitting, compressing and zipping happen entirely inside your browser. Your PDF files and the chapter files we make are never uploaded to us or anyone else.</p>
+<h2>What we store</h2>
+<ul>
+<li><b>Your account:</b> the email address of the Google account you sign in with.</li>
+<li><b>Usage, to apply free-plan limits:</b> for each book you split, its file name, file size, page count and the date.</li>
+<li><b>Purchases:</b> plan bought, amount, date, and the Razorpay order and payment IDs.</li>
+</ul>
+<p>We do not see or store your card, UPI or bank details — payments are handled by Razorpay under their own privacy policy. Sign-in is handled by Google and our database provider (Supabase).</p>
+<h2>Why we use it</h2>
+<p>Only to run your account: to sign you in, apply free-plan limits, activate Pro after payment, and answer support questions. We do not sell your data or use it for advertising.</p>
+<h2>Where it is kept</h2>
+<p>With Supabase (database and sign-in) and Razorpay (payments). Your browser also keeps your sign-in on this device until you sign out.</p>
+<h2>How long</h2>
+<p>As long as your account exists. Payment records may be kept longer where tax law requires.</p>
+<h2>Your rights</h2>
+<p>You can ask to see, correct or delete your data, or withdraw consent, by emailing <a data-cfg="CONTACT_EMAIL" href="#">our email</a>. Deleting your account removes your email and usage history; Pro access ends with it.</p>
+<h2>Grievance contact</h2>
+<p><span data-cfg="OWNER_NAME">the owner</span>, <span data-cfg="CITY">India</span> — <a data-cfg="CONTACT_EMAIL" href="#">our email</a>. We aim to reply within 7 days.</p>
+</div><p class="muted"><a href="terms.html">Terms</a> · <a href="refund.html">Refunds</a> · <a href="privacy.html">Privacy</a> · <a href="contact.html">Contact</a></p></main>
+<script>
+(function(){var c=window.APP_CONFIG||{};document.querySelectorAll('[data-cfg]').forEach(function(e){var k=e.getAttribute('data-cfg');if(c[k]){e.textContent=c[k];if(e.tagName==='A'&&k==='CONTACT_EMAIL')e.href='mailto:'+c[k];}});
+document.querySelectorAll('[data-price]').forEach(function(e){var p=(c.PRICES||{})[e.getAttribute('data-price')];if(p)e.textContent='₹'+p;});
+document.querySelectorAll('[data-free]').forEach(function(e){var f=c.FREE||{};var v=f[e.getAttribute('data-free')];if(v)e.textContent=v;});})();
+</script></body></html>
