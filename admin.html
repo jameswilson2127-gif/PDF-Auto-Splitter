@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Auto PDF Splitter</title><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0d6b63">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f4f2ed;--card:#fffdf9;--ink:#1b2430;--muted:#6b7380;--line:#e2ddd3;--accent:#0d6b63;--accent-ink:#fff;--soft:#e3efec;--warn:#b26a00;--warn-bg:#fff4e0;--bad:#b3261e;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#12161b;--card:#1a2027;--ink:#e8eaed;--muted:#98a1ad;--line:#2b333d;--accent:#3fb8a9;--accent-ink:#06201d;--soft:#173430;--warn:#f0b35a;--warn-bg:#2d2414;--bad:#f28b82}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px 14px 60px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+header h1{font-size:20px;margin:0;flex:1}
+a{color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
+.card h2{font-size:16px;margin:0 0 10px}
+.muted{color:var(--muted)} .small{font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stats b{display:block;font-size:20px;font-family:var(--mono);font-weight:500}
+.stats span{font-size:12px;color:var(--muted)}
+@media (max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+table.prices{width:100%;border-collapse:collapse}
+table.prices th{font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:4px}
+table.prices td{padding:4px;vertical-align:middle}
+.money{display:flex;align-items:center;gap:4px} .money span{color:var(--muted)}
+input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-height:40px}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end} .row>label{flex:1;min-width:130px}
+label{display:block;font-size:13px;color:var(--muted)} label>input,label>select{margin-top:3px}
+button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 16px;min-height:40px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.6;cursor:default}
+.preview{margin-top:10px;padding:10px;border-radius:10px;background:var(--soft);font-size:14px}
+.preview s{color:var(--muted);font-size:.85em}
+.msg{margin-top:10px;font-size:14px;padding:8px 10px;border-radius:8px;display:none}
+.msg.ok{display:block;background:var(--soft)} .msg.err{display:block;background:var(--warn-bg);color:var(--bad)}
+.list{font-size:13px;margin:0;padding:0;list-style:none} .list li{padding:7px 0;border-bottom:1px solid var(--line)} .list li:last-child{border:0}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--accent);margin-left:4px}
+.pill.wait{background:var(--warn-bg);color:var(--warn)}
+.center{text-align:center;padding:40px 10px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0;font-size:14px} dt{color:var(--muted)} dd{margin:0}
+</style>
+<script src="config.js"></script>
+</head>
+<body><main>
+<header><h1>Admin</h1><span class="small muted" id="who"></span><a class="small" href="./">← App</a> <a class="small" href="#" id="signout" hidden>Sign out</a></header>
+<div id="app"><p class="center muted">Loading…</p></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var C = window.APP_CONFIG || {};
+  var BASE = (C.SUPABASE_URL || '').replace(/\/+$/, '');
+  var app = document.getElementById('app');
+  function $(s, r) { return (r || document).querySelector(s); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function inr(n) { return '₹' + Number(n).toLocaleString('en-IN'); }
+  function day(d) { return d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+  function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function save(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  var session = load('pcs.session');
+
+  function jwtEmail(t) { try { var p = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(decodeURIComponent(escape(atob(p)))).email || ''; } catch (e) { return ''; } }
+  async function token() {
+    if (!session) return null;
+    if (!session.expires_at || session.expires_at - 60 < Date.now() / 1000) {
+      var r = await fetch(BASE + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
+      if (!r.ok) { session = null; save('pcs.session', null); return null; }
+      var j = await r.json();
+      session = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600) };
+      save('pcs.session', session);
+    }
+    return session.access_token;
+  }
+  async function rpc(name, args) {
+    var t = await token();
+    if (!t) throw new Error('signin');
+    var r = await fetch(BASE + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) });
+    var txt = await r.text(), j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+    if (!r.ok) { var m = (j && (j.message || j.error)) || ('Error ' + r.status); if (/JWT|not signed in/i.test(m)) throw new Error('signin'); throw new Error(m); }
+    return j;
+  }
+  function signIn() {
+    save('pcs.returnTo', location.href.split('#')[0]);
+    location.href = BASE + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(new URL('auth.html', location.href).href);
+  }
+
+  function showSignin(msg) {
+    app.innerHTML = '<div class="card center"><p>' + esc(msg || 'Sign in with the Google account you made an admin.') + '</p><button class="primary" id="go">Sign in with Google</button></div>';
+    $('#go').onclick = signIn;
+  }
+  function notAdmin(email) {
+    app.innerHTML = '<div class="card"><h2>Not an admin yet</h2><p>You’re signed in as <b>' + esc(email) + '</b>. To make this account an admin, open Supabase → SQL Editor, run this line, then reload this page:</p>' +
+      '<pre style="white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:8px;font-size:13px">insert into public.admins (email) values (\'' + esc(email.toLowerCase()) + '\') on conflict do nothing;</pre></div>';
+  }
+
+  var S = null; // settings row
+  function money(p, m) { return (m && +m > +p ? '<s>' + inr(m) + '</s> ' : '') + '<b>' + inr(p) + '</b>'; }
+  function preview() {
+    var v = function (k) { var e = $('#p-' + k); return e ? e.value.trim() : ''; };
+    var lab = v('offer_label');
+    var any = ['single', 'yearly', 'lifetime'].some(function (k) { return v('mrp_' + k) && +v('mrp_' + k) > +v('price_' + k); });
+    $('#preview').innerHTML = (any && lab ? '🎉 <b>' + esc(lab) + '</b><br>' : '') +
+      'Single book ' + money(v('price_single'), v('mrp_single')) + ' · 1 year ' + money(v('price_yearly'), v('mrp_yearly')) + ' · Lifetime ' + money(v('price_lifetime'), v('mrp_lifetime')) +
+      '<br><span class="small muted">Free: ' + esc(v('free_books')) + ' books up to ' + esc(v('free_max_mb')) + ' MB each</span>';
+  }
+
+  function render(o) {
+    S = o.settings;
+    var row = function (k, name) {
+      return '<tr><td>' + name + '</td><td><div class="money"><span>₹</span><input id="p-price_' + k + '" type="number" min="1" step="1" inputmode="numeric" value="' + esc(S['price_' + k]) + '"></div></td>' +
+        '<td><div class="money"><span>₹</span><input id="p-mrp_' + k + '" type="number" min="1" step="1" inputmode="numeric" placeholder="none" value="' + esc(S['mrp_' + k] == null ? '' : S['mrp_' + k]) + '"></div></td></tr>';
+    };
+    app.innerHTML =
+      '<div class="stats"><div><b>' + o.users + '</b><span>accounts</span></div><div><b>' + o.pro_users + '</b><span>Pro now</span></div><div><b>' + o.paid_orders + '</b><span>payments</span></div><div><b>' + inr(o.revenue) + '</b><span>received</span></div></div>' +
+
+      '<div class="card"><h2>Prices</h2><p class="small muted" style="margin-top:-4px">Changes apply to the site and checkout immediately. “Original” is shown crossed out — leave it empty for no offer.</p>' +
+      '<table class="prices"><tr><th></th><th>Price you charge</th><th>Original (crossed out)</th></tr>' +
+      row('single', 'Single book') + row('yearly', 'Pro 1 year') + row('lifetime', 'Pro lifetime') + '</table>' +
+      '<div class="row" style="margin-top:8px"><label>Offer label<input id="p-offer_label" maxlength="40" placeholder="e.g. Launch offer" value="' + esc(S.offer_label || '') + '"></label>' +
+      '<label>Free books<input id="p-free_books" type="number" min="0" step="1" inputmode="numeric" value="' + esc(S.free_books) + '"></label>' +
+      '<label>Free size limit (MB)<input id="p-free_max_mb" type="number" min="1" step="1" inputmode="numeric" value="' + esc(S.free_max_mb) + '"></label></div>' +
+      '<div class="preview" id="preview"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="primary" id="save-prices">Save prices</button><span class="small muted">Last changed ' + esc(day(S.updated_at)) + '</span></div><div class="msg" id="m-prices"></div></div>' +
+
+      '<div class="card"><h2>Give premium</h2>' +
+      '<div class="row"><label style="flex:2;min-width:200px">Their Google email<input id="g-email" type="email" autocomplete="off" placeholder="friend@gmail.com"></label>' +
+      '<label>What<select id="g-kind"><option value="lifetime">Lifetime Pro</option><option value="days">Pro for some days</option><option value="credits">Book credits</option><option value="remove_pro">Remove Pro</option></select></label>' +
+      '<label id="g-amt-wrap" hidden><span id="g-amt-lab">Days</span><input id="g-amount" type="number" step="1" inputmode="numeric" value="365"></label></div>' +
+      '<div class="row" style="margin-top:8px"><label style="flex:2">Note (only you see it)<input id="g-note" maxlength="120" placeholder="e.g. friend, failed payment, giveaway"></label><button class="primary" id="give">Give</button></div>' +
+      '<p class="small muted" style="margin:8px 0 0">Works even if they haven’t signed up yet — it’s applied the first time they sign in with that email.</p>' +
+      '<div class="msg" id="m-give"></div></div>' +
+
+      '<div class="card"><h2>Look up someone</h2><div class="row"><label style="flex:2">Email<input id="f-email" type="email" autocomplete="off"></label><button id="find">Look up</button></div><div id="f-out"></div></div>' +
+
+      '<div class="card"><h2>Recent gifts</h2>' + grantsList(o.recent_grants) + '</div>' +
+      '<div class="card"><h2>Recent payments</h2>' + (o.recent_orders.length ? '<ul class="list">' + o.recent_orders.map(function (r) {
+        return '<li><b>' + inr(r.amount) + '</b> · ' + esc(planName(r.plan)) + ' · ' + esc(r.email || '') + ' <span class="muted">' + esc(day(r.paid_at)) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted small">No payments yet.</p>') + '</div>';
+
+    app.querySelectorAll('input[id^="p-"]').forEach(function (e) { e.addEventListener('input', preview); });
+    preview();
+    $('#save-prices').onclick = savePrices;
+    var kind = $('#g-kind');
+    kind.onchange = function () {
+      var k = kind.value, w = $('#g-amt-wrap');
+      w.hidden = !(k === 'days' || k === 'credits');
+      $('#g-amt-lab').textContent = k === 'days' ? 'Days' : 'Credits (use − to take back)';
+      $('#g-amount').value = k === 'days' ? 365 : 1;
+    };
+    kind.onchange();
+    $('#give').onclick = give;
+    $('#find').onclick = function () { find($('#f-email').value); };
+    $('#f-email').addEventListener('keydown', function (e) { if (e.key === 'Enter') find(this.value); });
+  }
+  function planName(p) { return p === 'single' ? 'Single book' : p === 'yearly' ? 'Pro 1 year' : p === 'lifetime' ? 'Pro lifetime' : p; }
+  function grantName(g) {
+    return g.kind === 'lifetime' ? 'Lifetime Pro' : g.kind === 'days' ? 'Pro ' + g.amount + ' days' : g.kind === 'credits' ? (g.amount > 0 ? '+' : '') + g.amount + ' credit' + (Math.abs(g.amount) > 1 ? 's' : '') : 'Removed Pro';
+  }
+  function grantsList(gs) {
+    if (!gs || !gs.length) return '<p class="muted small">Nothing given yet.</p>';
+    return '<ul class="list">' + gs.map(function (g) {
+      return '<li><b>' + esc(grantName(g)) + '</b> → ' + esc(g.email) + (g.applied_at ? '' : '<span class="pill wait">waiting for sign-up</span>') +
+        (g.note ? ' <span class="muted">— ' + esc(g.note) + '</span>' : '') + ' <span class="muted">' + esc(day(g.created_at)) + '</span></li>';
+    }).join('') + '</ul>';
+  }
+  function accountText(u) {
+    if (!u.signed_up) return '<p><b>' + esc(u.email) + '</b> hasn’t signed up yet.' + (u.grants.some(function (g) { return !g.applied_at; }) ? ' Gifts below will apply on their first sign-in.' : '') + '</p>';
+    var a = u.account;
+    var plan = a.plan === 'lifetime' ? 'Pro — Lifetime' : a.pro ? 'Pro — until ' + day(a.pro_until) : 'Free';
+    return '<dl><dt>Email</dt><dd>' + esc(u.email) + '</dd><dt>Plan</dt><dd><b>' + esc(plan) + '</b></dd><dt>Book credits</dt><dd>' + a.credits + '</dd><dt>Free books used</dt><dd>' + a.free_used + ' of ' + a.free_books + '</dd></dl>';
+  }
+  function userBox(u) {
+    return accountText(u) +
+      (u.orders.length ? '<p class="small muted" style="margin:8px 0 2px">Payments</p><ul class="list">' + u.orders.map(function (r) {
+        return '<li>' + inr(r.amount) + ' · ' + esc(planName(r.plan)) + ' · ' + (r.status === 'paid' ? esc(day(r.paid_at)) + ' · ' + esc(r.payment_id || '') : '<span class="muted">not paid</span>') + '</li>'; }).join('') + '</ul>' : '') +
+      (u.grants.length ? '<p class="small muted" style="margin:8px 0 2px">Gifts</p>' + grantsList(u.grants) : '');
+  }
+  function msg(id, ok, html) { var m = $('#' + id); m.className = 'msg ' + (ok ? 'ok' : 'err'); m.innerHTML = html; }
+
+  async function savePrices() {
+    var b = $('#save-prices'); b.disabled = true;
+    var v = function (k) { return $('#p-' + k).value.trim(); };
+    var p = {};
+    ['price_single', 'price_yearly', 'price_lifetime', 'free_books', 'free_max_mb'].forEach(function (k) { p[k] = v(k) === '' ? null : parseInt(v(k), 10); });
+    ['mrp_single', 'mrp_yearly', 'mrp_lifetime'].forEach(function (k) { p[k] = v(k) === '' ? '' : String(parseInt(v(k), 10)); });
+    p.offer_label = v('offer_label');
+    try {
+      if (['price_single', 'price_yearly', 'price_lifetime'].some(function (k) { return !(p[k] >= 1); })) throw new Error('Every price must be ₹1 or more.');
+      var r = await rpc('admin_set_prices', { p: p });
+      save('pcs.prices', r);
+      msg('m-prices', true, 'Saved. The site now shows these prices, and checkout charges them.');
+    } catch (e) { if (e.message === 'signin') return showSignin('Your sign-in expired.'); msg('m-prices', false, esc(e.message)); }
+    b.disabled = false;
+  }
+  async function give() {
+    var b = $('#give'); b.disabled = true;
+    var email = $('#g-email').value.trim(), kind = $('#g-kind').value, amt = parseInt($('#g-amount').value, 10) || 0;
+    try {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Enter their email address.');
+      if (kind === 'remove_pro' && !confirm('Remove Pro from ' + email + '?')) { b.disabled = false; return; }
+      var u = await rpc('admin_grant', { p_email: email, p_kind: kind, p_amount: kind === 'days' || kind === 'credits' ? amt : 0, p_note: $('#g-note').value });
+      msg('m-give', true, (u.signed_up ? '<b>Done.</b> ' : '<b>Saved.</b> They haven’t signed up yet — it will be applied when they first sign in with this email.') + userBox(u));
+      $('#g-note').value = '';
+      refreshLists();
+    } catch (e) { if (e.message === 'signin') return showSignin('Your sign-in expired.'); msg('m-give', false, esc(e.message)); }
+    b.disabled = false;
+  }
+  async function find(email) {
+    var out = $('#f-out');
+    if (!email.trim()) return;
+    out.innerHTML = '<p class="muted small">Looking up…</p>';
+    try { out.innerHTML = userBox(await rpc('admin_find_user', { p_email: email })); }
+    catch (e) { if (e.message === 'signin') return showSignin('Your sign-in expired.'); out.innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; }
+  }
+  async function refreshLists() {
+    try {
+      var o = await rpc('admin_overview');
+      var cards = app.querySelectorAll('.card');
+      cards[cards.length - 2].innerHTML = '<h2>Recent gifts</h2>' + grantsList(o.recent_grants);
+    } catch (e) {}
+  }
+
+  async function start() {
+    if (!BASE || !C.SUPABASE_ANON_KEY) { app.innerHTML = '<div class="card">Fill in SUPABASE_URL and SUPABASE_ANON_KEY in config.js first.</div>'; return; }
+    if (!session) return showSignin();
+    var email = jwtEmail(session.access_token);
+    $('#who').textContent = email;
+    var so = $('#signout'); so.hidden = false;
+    so.onclick = function (e) { e.preventDefault(); save('pcs.session', null); save('pcs.account', null); location.reload(); };
+    try { render(await rpc('admin_overview')); }
+    catch (e) {
+      if (e.message === 'signin') return showSignin('Your sign-in expired. Please sign in again.');
+      if (/not an admin/i.test(e.message)) return notAdmin(email);
+      app.innerHTML = '<div class="card msg err" style="display:block">Could not load: ' + esc(e.message) + '. If you just updated, make sure you ran the new schema.sql in Supabase.</div>';
+    }
+  }
+  start();
+})();
+</script>
+</body></html>

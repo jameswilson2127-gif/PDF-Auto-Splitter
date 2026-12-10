@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signing in…</title>
+<style>body{font:16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;color:#1b2430;background:#f4f2ed;text-align:center;padding:20px}</style></head>
+<body><p id="m">Signing you in…</p>
+<script>
+(function () {
+  var h = new URLSearchParams(location.hash.slice(1));
+  var q = new URLSearchParams(location.search);
+  var m = document.getElementById('m');
+  var err = h.get('error_description') || q.get('error_description');
+  if (err) { m.textContent = 'Sign-in failed: ' + err.replace(/\+/g, ' ') + '. You can close this window and try again.'; return; }
+  var at = h.get('access_token');
+  if (!at) { m.textContent = 'Nothing to do here. You can close this window.'; return; }
+  var s = { access_token: at, refresh_token: h.get('refresh_token'), expires_at: parseInt(h.get('expires_at'), 10) || Math.floor(Date.now() / 1000) + (parseInt(h.get('expires_in'), 10) || 3600) };
+  try { localStorage.setItem('pcs.session', JSON.stringify(s)); } catch (e) {}
+  history.replaceState(null, '', location.pathname);
+  var back = null; try { back = JSON.parse(localStorage.getItem('pcs.returnTo')); localStorage.removeItem('pcs.returnTo'); } catch (e) {}
+  if (window.opener && !back) {
+    try { window.opener.postMessage({ type: 'pcs-auth' }, location.origin); } catch (e) {}
+    m.textContent = 'Signed in. You can close this window.';
+    setTimeout(function () { window.close(); }, 300);
+  } else {
+    location.replace(back || './');
+  }
+})();
+</script></body></html>

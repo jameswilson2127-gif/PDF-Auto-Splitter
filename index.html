@@ -1,9 +1,34 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script id="compat-polyfill">
+/* Safari / older browsers: let `for await (x of readableStream)` work (pdf.js reads page text this way). */
+(function () {
+  if (typeof ReadableStream === 'undefined' || ReadableStream.prototype[Symbol.asyncIterator]) return;
+  function values(opts) {
+    var reader = this.getReader(), preventCancel = !!(opts && opts.preventCancel);
+    var it = {
+      next: function () {
+        return reader.read().then(function (r) { if (r.done) reader.releaseLock(); return r; },
+          function (e) { reader.releaseLock(); throw e; });
+      },
+      'return': function (v) {
+        if (preventCancel) { reader.releaseLock(); return Promise.resolve({ done: true, value: v }); }
+        var p = reader.cancel(v); reader.releaseLock();
+        return p.then(function () { return { done: true, value: v }; });
+      }
+    };
+    it[Symbol.asyncIterator] = function () { return this; };
+    return it;
+  }
+  Object.defineProperty(ReadableStream.prototype, 'values', { value: values, writable: true, configurable: true });
+  Object.defineProperty(ReadableStream.prototype, Symbol.asyncIterator, { value: values, writable: true, configurable: true });
+})();
+</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PDF Chapter Splitter</title>
+<title>Auto PDF Splitter</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -98,6 +123,11 @@ li.ch .fn{grid-area:fn;font-size:12px;color:var(--muted);font-family:var(--mono)
 .colhead{display:none;grid-template-columns:64px 1fr 92px 92px 150px;gap:8px;padding:0 11px 4px;font-size:12px;color:var(--muted)}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
 #bar .in{max-width:860px;margin:0 auto;display:flex;gap:10px}
+/* Keep buttons clear of badges that hosts float at the bottom of the page (e.g. "Powered by Netlify"). */
+#bar{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+.sheet{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+main{padding-bottom:150px}
+#toast{bottom:150px}
 #bar button{flex:1} #bar .primary{flex:2}
 .runbig{font-family:var(--mono);font-size:44px;font-weight:500;line-height:1;margin:6px 0}
 #r-bar{transition:width .3s}
@@ -172,10 +202,38 @@ window.__openShared = async function () {
   } catch (e) { return null; }
 };
 </script>
+<script src="config.js"></script>
+<script src="accounts.js"></script>
+<style>
+header.top{align-items:center;flex-wrap:wrap;row-gap:2px}
+header.top h1{flex:1} header.top>span{order:3;flex-basis:100%}
+button.acct{min-height:34px;padding:6px 12px;font-size:13px;border-radius:99px;font-weight:600;white-space:nowrap}
+button.acct.pro{background:var(--soft);color:var(--accent);border-color:transparent}
+.planline{font-size:13px;margin:0 0 12px;padding:8px 10px;background:var(--soft);border-radius:8px}
+.planline .link,.planwarn .link{padding:0 2px;font-size:13px}
+.planwarn{margin-top:10px;font-size:13px;background:var(--warn-bg);border-left:3px solid var(--warn);padding:8px 10px;border-radius:6px}
+.accsheet{gap:6px;overflow:auto}
+.accsheet h3{margin:0 0 6px;font-size:20px}
+.accsheet p{margin:6px 0}
+.accsheet .why{background:var(--warn-bg);border-left:3px solid var(--warn);padding:8px 10px;border-radius:6px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;font-weight:600;margin:10px 0;min-height:48px;background:#fff;color:#1f1f1f;border-color:#dadce0}
+.plans{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 4px}
+.plan{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px;border-radius:14px;border:2px solid var(--line);position:relative}
+.plan b{font-size:24px;font-family:var(--mono);font-weight:500}
+.plan span{font-weight:600} .plan em{font-style:normal;font-size:12px;color:var(--muted)}
+.plan.best{border-color:var(--accent);background:var(--soft)}
+.plan i{position:absolute;top:-10px;right:10px;background:var(--accent);color:var(--accent-ink);font-style:normal;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px}
+.feat{margin:10px 0;padding-left:20px;font-size:14px} .feat li{margin:3px 0}
+.legal{font-size:12px;color:var(--muted);text-align:center;margin-top:12px} .legal a{color:var(--muted)}
+.sitefoot{margin-top:18px}
+.pricebox{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.pricebox div{display:flex;flex-direction:column;font-size:13px;color:var(--muted)} .pricebox b{color:var(--ink);font-size:15px}
+.pricebox button{grid-column:1/-1}
+</style>
 </head>
 <body>
 <main>
-  <header class="top"><h1>PDF Chapter Splitter</h1><span>runs on this device · nothing is uploaded</span></header>
+  <header class="top"><h1>Auto PDF Splitter</h1><span>runs on this device · nothing is uploaded</span></header>
 
   <!-- 1. pick -->
   <section id="v-pick">
@@ -741,7 +799,7 @@ function lisByNum(items) {
 
 /* chs: [{page(0-based), num, title}], boundaries: [page0]. Adds .end (0-based). */
 function assignEnds(chs, boundaries, n) {
-  chs.sort(function (a, b) { return a.page - b.page; });
+  chs.sort(function (a, b) { return a.page - b.page || a.num - b.num; });
   for (var k = 0; k < chs.length; k++) {
     var next = k + 1 < chs.length ? chs[k + 1].page : n;
     var end = next - 1;
@@ -756,8 +814,8 @@ function assignEnds(chs, boundaries, n) {
 function finish(chs, n, boundaries) {
   // drop duplicate start pages
   var seen = {}, list = [];
-  chs.sort(function (a, b) { return a.page - b.page; });
-  chs.forEach(function (c) { if (!seen[c.page]) { seen[c.page] = 1; list.push(c); } });
+  chs.sort(function (a, b) { return a.page - b.page || a.num - b.num; });
+  chs.forEach(function (c) { var k = c.page + ':' + c.num; if (!seen[k]) { seen[k] = 1; list.push(c); } });
   assignEnds(list, boundaries || [], n);
   return list.map(function (c) {
     return { num: c.num, title: c.title || ('Chapter ' + c.num), start: c.page + 1, end: c.end + 1 };
@@ -1066,7 +1124,7 @@ async function openingScore(readLines, pg, e, body, n) {
   return 0;
 }
 
-async function chaptersFromTOC(pdf, n, readLines, labels, progress, signal) {
+async function chaptersFromTOC(pdf, n, readLines, labels, progress, signal, titlesOnly) {
   // Big textbooks can have 50+ pages of front matter (contributors), so look further in.
   var maxScan = Math.min(n, Math.max(60, Math.min(220, Math.ceil(n * 0.07)))), tocPages = [], perPage = {};
   for (var p = 1; p <= maxScan; p++) {
@@ -1106,6 +1164,7 @@ async function chaptersFromTOC(pdf, n, readLines, labels, progress, signal) {
   // Chapter order comes from the numbers; printed pages must then rise.
   var list = Object.keys(byNum).map(function (k) { return byNum[k]; }).sort(function (a, b) { return a.num - b.num; });
   list = lisBy(list, function (e) { return e.p; });
+  if (titlesOnly) return byNum;
   if (list.length < 3) return null;
   var tocEnd = tocPages[tocPages.length - 1];
   var notes = [];
@@ -1171,7 +1230,7 @@ async function chaptersFromTOC(pdf, n, readLines, labels, progress, signal) {
     var e = list[k];
     var exp = labelMap ? labelMap(e.p) : null;
     if (exp == null) exp = e.p + (off || 0);
-    var lo = Math.max(prevPg + 1, exp - 8);
+    var lo = Math.max(prevPg, exp - 8);
     var found = await findOpening(e, lo, exp + 40, exp);
     if (found == null) found = await findOpening(e, Math.max(lo, exp + 41), exp + 160, exp);
     var pgUse;
@@ -1212,26 +1271,36 @@ async function chaptersFromTOC(pdf, n, readLines, labels, progress, signal) {
   for (var g = 0; g + 1 < chs.length; g++) {
     var A = chs[g], B = chs[g + 1];
     if (B.num - A.num < 2 || B.page - A.page > 400) continue;
-    for (var pgx = A.page + 2; pgx <= B.page; pgx++) {
+    var found2 = [], lastNum = A.num;
+    for (var pgx = A.page + 1; pgx <= B.page + 1; pgx++) {
       if (signal && signal.aborted) throw new Error('cancelled');
       var hh = headingOnPage(await readLines(pgx), body);
-      if (hh && hh.kind === 'chapter' && hh.strong && hh.num > A.num && hh.num < B.num) {
-        chs.splice(g + 1, 0, { page: pgx - 1, num: hh.num, title: (byNum[hh.num] && byNum[hh.num].title) || hh.title || ('Chapter ' + hh.num), printed: A.printed + (pgx - 1 - A.page) });
-        rescued++; verified++; inFileBonus++;
-        break;
-      }
+      if (!hh || hh.kind !== 'chapter') continue;
+      (hh.all || [hh]).forEach(function (x) {
+        if (x.strong && x.num > lastNum && x.num < B.num) {
+          found2.push({ page: pgx - 1, num: x.num, title: (byNum[x.num] && byNum[x.num].title) || x.title || ('Chapter ' + x.num), printed: A.printed + (pgx - 1 - A.page) });
+          lastNum = x.num;
+        }
+      });
+    }
+    if (found2.length) {
+      chs.splice.apply(chs, [g + 1, 0].concat(found2));
+      rescued += found2.length; verified += found2.length; g += found2.length;
     }
   }
   // ...and after the last chapter found, the following chapter numbers in order.
   var lastC = chs[chs.length - 1];
   if (lastC) {
-    for (var pgy = lastC.page + 2; pgy <= n && pgy - 1 - lastC.page <= 400; pgy++) {
+    for (var pgy = lastC.page + 1; pgy <= n && pgy - 1 - lastC.page <= 400; pgy++) {
       if (signal && signal.aborted) throw new Error('cancelled');
       var hy = headingOnPage(await readLines(pgy), body);
-      if (hy && hy.kind === 'chapter' && hy.strong && hy.num === lastC.num + 1) {
-        lastC = { page: pgy - 1, num: hy.num, title: (byNum[hy.num] && byNum[hy.num].title) || hy.title || ('Chapter ' + hy.num), printed: lastC.printed + (pgy - 1 - lastC.page) };
-        chs.push(lastC); rescued++; verified++; inFileBonus++;
-      }
+      if (!hy || hy.kind !== 'chapter') continue;
+      (hy.all || [hy]).forEach(function (x) {
+        if (x.strong && x.num === lastC.num + 1) {
+          lastC = { page: pgy - 1, num: x.num, title: (byNum[x.num] && byNum[x.num].title) || x.title || ('Chapter ' + x.num), printed: lastC.printed + (pgy - 1 - lastC.page) };
+          chs.push(lastC); rescued++; verified++;
+        }
+      });
     }
     beyond = beyond.filter(function (x) { return x > lastC.num; });
   }
@@ -1262,25 +1331,32 @@ function headingOnPage(L, body) {
   var isNum = function (t) { return /^\s*\d{1,3}\s*$/.test(t); };
   function titleNear(r0) {
     var near = runs.filter(function (q) {
-      return q !== r0 && q.size >= 1.25 * body && !isNum(q.t) && Math.abs(q.y - r0.y) <= 2 * r0.size &&
-        !RE_PART_LINE.test(q.t) && !/^\s*section\b/i.test(q.t) && !RE_CH.test(q.t);
+      return q !== r0 && q.size >= 1.5 * body && q.size < r0.size && !isNum(q.t) && Math.abs(q.y - r0.y) <= 2 * r0.size &&
+        q.x >= r0.x - 20 && !/\bpart\s+(\d|[ivxlc]+\b)/i.test(q.t) && !/^\s*section\b/i.test(q.t) && !RE_CH.test(q.t) &&
+        !(q.t.length > 6 && q.t === q.t.toUpperCase());
     });
-    return cleanTitle(near.slice(0, 3).map(function (q) { return q.t; }).join(' '));
+    near.sort(function (p, q) { return Math.abs(p.y - r0.y) - Math.abs(q.y - r0.y); });
+    near = near.slice(0, 3).sort(function (p, q) { return q.y - p.y || p.x - q.x; });
+    return cleanTitle(near.map(function (q) { return q.t; }).join(' '));
   }
+  // Every chapter heading on the page — a short chapter can end and the next begin on the same page.
+  var all = [], seenNum = {};
   for (var i = 0; i < runs.length; i++) {
-    var r = runs[i], m = r.t.match(RE_CH);
+    var r = runs[i], m = r.t.match(RE_CH), hit = null;
     if (m && r.size >= 1.15 * body) {
       var nn = toInt(m[1]);
-      if (nn != null) {
-        var t = cleanTitle(m[2]);
-        if (!t) t = titleNear(r);
-        return { kind: 'chapter', num: nn, title: t, strong: true, run: r };
-      }
+      if (nn != null) hit = { kind: 'chapter', num: nn, title: cleanTitle(m[2]) || titleNear(r), strong: true, run: r };
     }
-    if (isNum(r.t) && r.size >= 2 * body) {
+    if (!hit && isNum(r.t) && r.size >= 2 * body) {
       var t2 = titleNear(r);
-      if (t2) return { kind: 'chapter', num: parseInt(r.t, 10), title: t2, strong: true, run: r };
+      if (t2) hit = { kind: 'chapter', num: parseInt(r.t, 10), title: t2, strong: true, run: r };
     }
+    if (hit && !seenNum[hit.num]) { seenNum[hit.num] = 1; all.push(hit); }
+  }
+  if (all.length) {
+    all.sort(function (p, q) { return p.num - q.num; });
+    var first = Object.assign({}, all[0]); first.all = all;
+    return first;
   }
   for (var j = 0; j < topRuns.length && j < 12; j++) {
     var q = topRuns[j];
@@ -1312,13 +1388,13 @@ async function chaptersFromHeadings(pdf, n, readLines, progress, signal) {
     var h = headingOnPage(L, body);
     if (!h) continue;
     if (h.kind === 'part' || h.kind === 'back') { bounds.push(p - 1); continue; }
-    if (h.strong) strong.push({ page: p - 1, num: h.num, title: h.title });
+    if (h.strong) (h.all || [h]).forEach(function (x) { strong.push({ page: p - 1, num: x.num, title: x.title }); });
     else if (h.num !== lastWeak) { weak.push({ page: p - 1, num: h.num, title: '' }); lastWeak = h.num; }
   }
   var chosen, how, confidence;
   if (strong.length >= 2) {
     var seen = {};
-    chosen = lisByNum(strong.filter(function (c) { if (seen[c.num]) return false; seen[c.num] = 1; return true; }));
+    chosen = lisByNum(strong.filter(function (c) { if (seen[c.num]) return false; seen[c.num] = 1; return true; }).sort(function (a, b) { return a.page - b.page || a.num - b.num; }));
     how = 'large “Chapter N” headings on chapter opening pages';
     confidence = chosen.length >= 3 ? 'medium' : 'low';
   } else if (weak.length >= 2) {
@@ -1407,6 +1483,17 @@ async function markSharedPages(res, readLines, n, signal) {
   return res;
 }
 
+/* Chapter titles printed in the contents are cleaner than titles read off the opening page. */
+async function useContentsTitles(res, pdf, n, readLines, labels, signal) {
+  try {
+    var byNum = await chaptersFromTOC(pdf, n, readLines, labels, null, signal, true);
+    if (!byNum) return;
+    var used = 0;
+    res.chapters.forEach(function (c) { var e = byNum[c.num]; if (e && e.title && e.title.length > 2) { c.title = e.title; used++; } });
+    if (used) res.notes.push('Chapter titles taken from the printed contents (' + used + ').');
+  } catch (e) { if (/cancelled/.test(e.message)) throw e; }
+}
+
 /* ---------- orchestrator ---------- */
 async function detectChapters(pdf, opts) {
   var readLines0 = opts.readLines || makePageReader(pdf);
@@ -1451,6 +1538,7 @@ async function detectChaptersRaw(pdf, opts) {
     if (r2 && mode === 'auto' && r2.verified < 0.6) {
       // Contents found but most starts couldn't be confirmed: read the chapter headings instead and keep the better result.
       var r2b = await chaptersFromHeadings(pdf, n, readLines, progress, signal);
+      if (r2b) await useContentsTitles(r2b, pdf, n, readLines, labels, signal);
       if (r2b && r2b.chapters.length >= 0.8 * r2.chapters.length) {
         r2b.notes.unshift('The printed contents could only be matched to ' + Math.round(r2.verified * 100) + '% of chapter pages, so chapter headings were used instead.');
         if (tried.length) r2b.notes.unshift('Tried ' + tried.join(', ') + ' first.');
@@ -1462,6 +1550,7 @@ async function detectChaptersRaw(pdf, opts) {
   }
   if (mode === 'auto' || mode === 'headings') {
     var r3 = await chaptersFromHeadings(pdf, n, readLines, progress, signal);
+    if (r3) await useContentsTitles(r3, pdf, n, readLines, labels, signal);
     if (r3) { if (tried.length) r3.notes.unshift('Tried ' + tried.join(', ') + ' first.'); return r3; }
     tried.push('page headings (no text chapter headings)');
   }
@@ -1481,7 +1570,8 @@ const fmtMB = (b) => (b >= 100 * MB ? (b / MB).toFixed(0) : b >= 10 * MB ? (b / 
 let pdfWorkerPort = null;
 function pdfPort() {
   if (!pdfWorkerPort) {
-    const src = $('#pdfjs-worker-src').textContent;
+    // the same Safari fix inside the PDF reader's worker
+    const src = $('#compat-polyfill').textContent + '\n' + $('#pdfjs-worker-src').textContent;
     pdfWorkerPort = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });
   }
   return pdfWorkerPort;
@@ -1526,6 +1616,9 @@ async function onFile(file) {
   show('edit');
   $('#info').innerHTML = `<div class="fname">${esc(file.name)}</div><div class="muted">${fmtMB(file.size)} · opening…</div>`;
   $('#list').innerHTML = '';
+  $('#detect').innerHTML = '<div class="muted small">Opening…</div>';
+  $('#cover').innerHTML = '';
+  $('#confirm').disabled = true;
   try {
     S.pdf = await openPdf(file);
   } catch (e) {
@@ -1550,6 +1643,7 @@ async function onFile(file) {
     </dl>
     ${enc ? '<div class="err">This PDF is encrypted. Splitting would produce unreadable files — remove the restriction first.</div>' : ''}`;
   S.encrypted = enc;
+  if (window.__gate) window.__gate.onFile(S);
   runDetect($('#mode').value);
 }
 
@@ -1605,14 +1699,14 @@ async function runDetect(mode) {
 }
 
 /* ---------- detection report (bookmarks + contents-page text, for diagnosing missed chapters) ---------- */
-const DETECTOR_VERSION = 'v6';
+const DETECTOR_VERSION = 'v8';
 async function downloadReport(btn) {
   if (!S.pdf) return;
   const old = btn.textContent; btn.disabled = true;
   try {
     const out = [];
     const r = S.detect || {};
-    out.push('PDF Chapter Splitter detection report · detector ' + DETECTOR_VERSION);
+    out.push('Auto PDF Splitter detection report · detector ' + DETECTOR_VERSION);
     out.push('File: ' + (S.file && S.file.name) + ' · ' + (S.file ? fmtMB(S.file.size) : '') + ' · ' + S.n + ' pages · page labels: ' + (S.labels ? 'yes' : 'no'));
     out.push('Result: ' + (r.chapters ? r.chapters.length : 0) + ' chapters · ' + r.method + ' · ' + r.how + ' · ' + r.confidence);
     (r.notes || []).forEach((n) => out.push('Note: ' + n));
@@ -1676,7 +1770,7 @@ function label(p) {
 }
 function validate() {
   const errs = {}, chs = S.chapters;
-  const sorted = [...chs].sort((a, b) => a.start - b.start);
+  const sorted = [...chs].sort((a, b) => a.start - b.start || a.end - b.end);
   for (const c of chs) {
     const e = [];
     if (!Number.isInteger(c.start) || c.start < 1 || c.start > S.n) e.push('start out of range');
@@ -1687,7 +1781,7 @@ function validate() {
     if (e.length) errs[c.id] = e;
   }
   for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].start <= sorted[i - 1].end && !(sorted[i].start === sorted[i - 1].end && sorted[i].start > sorted[i - 1].start)) (errs[sorted[i].id] = errs[sorted[i].id] || []).push(`overlaps chapter ${sorted[i - 1].num}`);
+    if (sorted[i].start <= sorted[i - 1].end && sorted[i].start !== sorted[i - 1].end) (errs[sorted[i].id] = errs[sorted[i].id] || []).push(`overlaps chapter ${sorted[i - 1].num}`);
   }
   let covered = 0; sorted.forEach((c) => { if (c.end >= c.start) covered += c.end - c.start + 1; });
   return { errs, covered };
@@ -1923,6 +2017,7 @@ async function finishJob(m) {
     S.job = null;
     renderDone();
     show('done');
+    if (window.__gate) window.__gate.afterDone(S);
   } catch (e) {
     fail('ZIP verification failed — ' + e.message);
   }
@@ -1990,7 +2085,7 @@ $('#list').addEventListener('change', onListChange);
 $('#list').addEventListener('click', onListClick);
 $('#add').onclick = addChapter;
 $('#revert').onclick = () => { S.chapters = S.detected.map((c) => ({ ...c })); renderList(); };
-$('#confirm').onclick = startJob;
+$('#confirm').onclick = async () => { if (window.__gate && !(await window.__gate.beforeStart(S))) return; startJob(); };
 $('#cancel').onclick = () => confirmBox('Close this book and discard the chapter list?', () => { closeDoc(); S.file = null; $('#file').value = ''; show('pick'); });
 $('#r-cancel').onclick = () => confirmBox('Stop processing? Nothing will be saved.', cancelJob);
 $('#use-target').onchange = () => { $('#target').disabled = !$('#use-target').checked; $('#floor').disabled = !$('#use-target').checked; };
@@ -2006,6 +2101,7 @@ $('#d-back').onclick = () => { show('edit'); };
 $('#d-new').onclick = () => { closeDoc(); S.file = null; S.result = null; $('#file').value = ''; show('pick'); };
 show('pick');
 window.__app = S;
+window.__appApi = { startJob, toast, show };
 /* opened from another app (share sheet / "Open with") on the installed website version */
 (async () => {
   try {
