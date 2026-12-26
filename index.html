@@ -1565,6 +1565,36 @@ function parseUnit(t) {
   return { kind: kind, num: num, rest: rest };
 }
 function unitLabel(u) { return u.kind + ' ' + u.num + (u.rest ? ': ' + u.rest : ''); }
+var UNIT_RANK = { volume: 0, book: 0, part: 1, unit: 2, division: 2, module: 2, section: 3 };
+function unitRank(kind) { var r = UNIT_RANK[String(kind || '').toLowerCase()]; return r == null ? 9 : r; }
+/* Use one level only: the highest level (Volume > Part > Unit > Section) that gives at least two units. */
+function pickLevel(cands, assign, how) {
+  var ranks = [];
+  cands.forEach(function (c) { var r = unitRank(c.kind); if (ranks.indexOf(r) < 0) ranks.push(r); });
+  ranks.sort(function (a, b) { return a - b; });
+  var single = null;
+  for (var i = 0; i < ranks.length; i++) {
+    var lvl = cands.filter(function (c) { return unitRank(c.kind) === ranks[i]; });
+    var r = assign(lvl, lvl[0].kind.toLowerCase() + ' ' + how);
+    if (r && r.units.length >= 2) return r;
+    if (r && !single) single = r;
+  }
+  return single;
+}
+/* Title lines under a heading: same-style large lines, stopping at the next unit or chapter heading. */
+function headingTitle(L, i, cut, body, minSize) {
+  var parts = [], base = null;
+  for (var j = i + 1; j < L.lines.length && parts.length < 3; j++) {
+    var t = L.lines[j];
+    if (t.y < cut) break;
+    if (parseUnit(t.text) || RE_CH.test(t.text) || RE_NUM.test(t.text) || /^\s*\d{1,4}\s*$/.test(t.text)) break;
+    if (t.size < minSize) { if (parts.length) break; continue; }
+    if (base && Math.abs(t.size - base) > 0.2 * base) break;
+    base = base || t.size;
+    parts.push(t.text);
+  }
+  return cleanTitle(parts.join(' '));
+}
 
 /* Find units and which unit each chapter belongs to. Returns { units: [{ name }], of: [unit index or -1 per chapter], how } or null. */
 async function detectUnits(pdf, chapters, signal, progress) {
@@ -1590,9 +1620,15 @@ async function detectUnits(pdf, chapters, signal, progress) {
   var valid = items.filter(function (i) { return i.page != null && i.page >= 0 && i.page < n; });
   var parts = valid.map(function (i) { var p = parseUnit(i.title); return p ? { depth: i.depth, page: i.page, name: unitLabel(p), kind: p.kind } : null; }).filter(Boolean);
   if (parts.length) {
-    var d = Math.min.apply(null, parts.map(function (p) { return p.depth; }));
-    var top = parts.filter(function (p) { return p.depth === d; });
-    var r = assign(top, top[0].kind.toLowerCase() + ' bookmarks');
+    // for each level keep its outermost bookmarks, e.g. Parts at depth 0 even if a stray Part sits deeper
+    var byRank = {};
+    parts.forEach(function (p) { var r = unitRank(p.kind); (byRank[r] = byRank[r] || []).push(p); });
+    var cands = [];
+    Object.keys(byRank).forEach(function (r) {
+      var d = Math.min.apply(null, byRank[r].map(function (p) { return p.depth; }));
+      byRank[r].forEach(function (p) { if (p.depth === d) cands.push(p); });
+    });
+    var r = pickLevel(cands, assign, 'bookmarks');
     if (r) return r;
   }
   // 1b. Unnumbered top-level bookmarks that each hold several chapters (e.g. "Cardiology", "Nephrology").
@@ -1613,27 +1649,22 @@ async function detectUnits(pdf, chapters, signal, progress) {
     for (var pg = chapters[k].start; pg >= Math.max(lo, chapters[k].start - 3); pg--) {
       if (seen[pg]) break;
       seen[pg] = 1;
-      var L = await readLines(pg), cut = L.top - 0.65 * L.height, hit = null;
-      for (var i = 0; i < L.lines.length && i < 14 && !hit; i++) {
+      var L = await readLines(pg), cut = L.top - 0.65 * L.height, hits = [];
+      for (var i = 0; i < L.lines.length && i < 16; i++) {
         var ln = L.lines[i];
         if (ln.y < cut || ln.size < 1.15 * body) continue;
         var u = parseUnit(ln.text);
         if (!u || RE_CH.test(ln.text)) continue;
-        if (!u.rest) {
-          var more = [];
-          for (var j = i + 1; j < L.lines.length && more.length < 3; j++) {
-            if (L.lines[j].y < cut) break;
-            if (L.lines[j].size >= 1.3 * body && !RE_CH.test(L.lines[j].text)) more.push(L.lines[j].text); else if (more.length) break;
-          }
-          var u2 = parseUnit(u.kind + ' ' + u.num + ' ' + more.join(' '));
-          if (u2) u = u2;
-        }
-        hit = { page: pg - 1, name: unitLabel(u) };
+        // the name is on the same line ("PART 2 CARDINAL …"), may wrap onto the next line, or sits on the lines below ("PART 2" / "CARDINAL …")
+        var more = headingTitle(L, i, cut, body, u.rest ? 0.8 * ln.size : 1.3 * body);
+        var u2 = parseUnit(u.kind + ' ' + u.num + ' ' + ((u.rest ? u.rest + ' ' : '') + more).trim());
+        if (u2) u = u2;
+        hits.push({ page: pg - 1, name: unitLabel(u), kind: u.kind });
       }
-      if (hit) { found.push(hit); break; }
+      if (hits.length) { found = found.concat(hits); break; }
     }
   }
-  if (found.length) return assign(found, 'Part divider pages');
+  if (found.length) return pickLevel(found, assign, 'divider pages');
   return null;
 }
 
