@@ -1558,7 +1558,7 @@ function parseUnit(t) {
   var kind = m[1].replace(/\.$/, '').toLowerCase();
   kind = { sect: 'Section', vol: 'Volume' }[kind] || kind.charAt(0).toUpperCase() + kind.slice(1);
   var rest = cleanTitle(m[3]);
-  if (rest.length > 6 && rest === rest.toUpperCase()) {
+  if (rest.length > 3 && /[A-Z]/.test(rest) && rest === rest.toUpperCase()) {
     rest = rest.toLowerCase().replace(/(^|[\s(\-–—\/])([a-z])/g, function (x, a, b) { return a + b.toUpperCase(); })
       .replace(/\b(And|Of|The|In|On|For|To|With|At|By|An|A|Or)\b/g, function (w, x, off) { return off ? w.toLowerCase() : w; });
   }
@@ -1596,6 +1596,72 @@ function headingTitle(L, i, cut, body, minSize) {
   return cleanTitle(parts.join(' '));
 }
 
+/* Units listed on the printed contents pages: which Part / Section each chapter number sits under.
+   Returns { names: { 'part|6': 'Part 6: Disorders of …' }, of: { 233: { part: 'part|6', section: 'section|1' } } } or null. */
+async function tocUnitMap(readLines, n, signal, progress) {
+  var maxScan = Math.min(n, Math.max(60, Math.min(220, Math.ceil(n * 0.07))));
+  var names = {}, of = {}, cur = {}, lastToc = 0, found = 0;
+  var stripPage = function (t) { return String(t || '').replace(/[\s.·…_]+\d{1,4}\s*$/, '').replace(/[\s.·…_]+$/, ''); };
+  // "PART 6" keeps its number; only a page number after the title is dropped ("PART 6 DISORDERS … 1789")
+  var tocUnit = function (t) {
+    var u = parseUnit(t);
+    if (!u || !u.rest) return u;
+    return parseUnit(u.kind + ' ' + u.num + ' ' + stripPage(u.rest)) || u;
+  };
+  for (var p = 1; p <= maxScan; p++) {
+    if (signal && signal.aborted) throw new Error('cancelled');
+    if (lastToc && p - lastToc > 12) break;
+    progress && progress(p / maxScan, 'Reading unit names from the contents (' + p + '/' + maxScan + ')');
+    var raw = tocRawLines(await readLines(p));
+    var entries = 0, hasHeading = false;
+    raw.forEach(function (t) { if (tocEntry(t)) entries++; if (/^\s*(table of |brief |detailed )?contents\b/i.test(t)) hasHeading = true; });
+    if (!(entries >= 4 || (hasHeading && entries >= 1))) continue;
+    lastToc = p;
+    for (var i = 0; i < raw.length; i++) {
+      var t = raw[i].replace(/^\s*(?:[ivxlc]{1,6}|contents)\s*(?=\d)/i, '');
+      var u = tocUnit(t);
+      if (u) {
+        // a Part title can sit on the next line(s): "PART 6" / "DISORDERS OF THE CARDIOVASCULAR SYSTEM … 1789"
+        var more = [];
+        for (var j = i + 1; j < raw.length && more.length < 2 && (!u.rest || more.length < 1); j++) {
+          var nx = raw[j];
+          if (tocUnit(nx) || RE_TOC_START.test(nx) || /^[\s.·…_]*\d{1,4}\s*$/.test(nx) || tocEntry(nx)) break;
+          if (u.rest && !/^[a-z(]/.test(nx.trim())) break;  // only join a wrapped line onto a title already started
+          more.push(stripPage(nx));
+          if (/\d{1,4}\s*$/.test(nx)) break;  // the page number ends the title
+        }
+        if (more.length) { var u2 = parseUnit(u.kind + ' ' + u.num + ' ' + ((u.rest ? u.rest + ' ' : '') + more.join(' ')).trim()); if (u2) u = u2; i += more.length; }
+        var key = u.kind.toLowerCase() + '|' + u.num, rank = unitRank(u.kind);
+        if (!names[key] || names[key].length < unitLabel(u).length) names[key] = unitLabel(u);
+        cur[rank] = key;
+        Object.keys(cur).forEach(function (r) { if (+r > rank) delete cur[r]; });  // a new Part ends the current Section
+        continue;
+      }
+      var m = t.match(RE_TOC_START);
+      if (!m || RE_PART.test(t)) continue;
+      var num = m[1] != null ? toInt(m[1]) : parseInt(m[2], 10);
+      if (num == null || of[num]) continue;   // brief + detailed contents: the first listing wins
+      var at = {};
+      Object.keys(cur).forEach(function (r) { at[r] = cur[r]; });
+      of[num] = at;
+      found++;
+    }
+  }
+  return found && Object.keys(names).length ? { names: names, of: of } : null;
+}
+/* Put the fuller contents-page name on a unit found elsewhere ("Part 2" -> "Part 2: Cardinal Manifestations …"). */
+function renameFromToc(r, toc) {
+  if (!r || !toc) return r;
+  r.units.forEach(function (u) {
+    var p = parseUnit(u.name);
+    if (!p) return;
+    var better = toc.names[p.kind.toLowerCase() + '|' + p.num];
+    var bp = better && parseUnit(better);
+    if (bp && bp.rest && (!p.rest || normKey(p.rest) !== normKey(bp.rest))) u.name = better;
+  });
+  return r;
+}
+
 /* Find units and which unit each chapter belongs to. Returns { units: [{ name }], of: [unit index or -1 per chapter], how } or null. */
 async function detectUnits(pdf, chapters, signal, progress) {
   var n = pdf.numPages;
@@ -1614,6 +1680,9 @@ async function detectUnits(pdf, chapters, signal, progress) {
     if (!units.length || Math.max.apply(null, counts) < 2) return null;
     return { units: units, of: of.map(function (u) { return u >= 0 && map[u] != null ? map[u] : -1; }), how: how };
   }
+  var readLines = makePageReader(pdf);
+  var toc = null, tocSingle = null;
+  try { toc = await tocUnitMap(readLines, n, signal, progress); } catch (e) { if (signal && signal.aborted) throw e; toc = null; }
   // 1. Bookmarks: the outermost level of Part / Unit / Section bookmarks.
   var items = [];
   try { items = await flatOutline(pdf); } catch (e) {}
@@ -1629,7 +1698,27 @@ async function detectUnits(pdf, chapters, signal, progress) {
       byRank[r].forEach(function (p) { if (p.depth === d) cands.push(p); });
     });
     var r = pickLevel(cands, assign, 'bookmarks');
-    if (r) return r;
+    if (r) return renameFromToc(r, toc);
+  }
+  // 1a. The contents pages: chapters go to the Part / Section listed above them.
+  if (toc) {
+    var ranks = [];
+    chapters.forEach(function (c) { var at = toc.of[c.num]; if (at) Object.keys(at).forEach(function (k) { if (ranks.indexOf(+k) < 0) ranks.push(+k); }); });
+    ranks.sort(function (a, b) { return a - b; });
+    for (var ri = 0; ri < ranks.length; ri++) {
+      var rk = ranks[ri], keys = [], idx = {}, ofc = [], last = -1, hits = 0;
+      chapters.forEach(function (c) {
+        var at = toc.of[c.num], key = at && at[rk];
+        if (key) { hits++; if (idx[key] == null) { idx[key] = keys.length; keys.push(key); } last = idx[key]; ofc.push(last); }
+        else ofc.push(at ? -1 : last);   // a chapter missing from the contents stays with the one before it
+      });
+      if (hits < chapters.length * 0.5) continue;
+      var counts = keys.map(function (k, i) { return ofc.filter(function (x) { return x === i; }).length; });
+      if (!keys.length || Math.max.apply(null, counts) < 2) continue;
+      var rt = { units: keys.map(function (k) { return { name: toc.names[k] }; }), of: ofc, how: keys[0].split('|')[0] + ' headings on the contents pages' };
+      if (keys.length >= 2) return rt;
+      if (!tocSingle) tocSingle = rt;
+    }
   }
   // 1b. Unnumbered top-level bookmarks that each hold several chapters (e.g. "Cardiology", "Nephrology").
   var starts = {}; chapters.forEach(function (c) { starts[c.start - 1] = 1; });
@@ -1639,7 +1728,6 @@ async function detectUnits(pdf, chapters, signal, progress) {
     if (r1 && r1.units.length >= 2) return r1;
   }
   // 2. Part divider pages just before a chapter (big "PART 6" heading).
-  var readLines = makePageReader(pdf);
   var body = await estimateBody(readLines, n, signal);
   var found = [], seen = {};
   for (var k = 0; k < chapters.length; k++) {
@@ -1664,8 +1752,8 @@ async function detectUnits(pdf, chapters, signal, progress) {
       if (hits.length) { found = found.concat(hits); break; }
     }
   }
-  if (found.length) return pickLevel(found, assign, 'divider pages');
-  return null;
+  if (found.length) { var rd = pickLevel(found, assign, 'divider pages'); if (rd && (rd.units.length >= 2 || !tocSingle)) return renameFromToc(rd, toc); }
+  return tocSingle || null;
 }
 
 /* ---------- orchestrator ---------- */

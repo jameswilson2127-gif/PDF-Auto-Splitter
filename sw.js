@@ -1,5 +1,5 @@
 /* Auto PDF Splitter — offline cache + share target */
-const CACHE = 'pdf-splitter-pro-v9';
+const CACHE = 'pdf-splitter-pro-v10';
 const FILES = ['./', './index.html', './config.js', './accounts.js', './auth.html', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './privacy.html', './terms.html', './refund.html', './contact.html'];
 
